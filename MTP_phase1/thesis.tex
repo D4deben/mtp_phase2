@@ -1,0 +1,74 @@
+%% See 'tutorial.pdf'
+\documentclass
+    [m.tech,
+     smplmath]
+    {iitmdissertation}
+
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{setspace}
+% \onehalfspacing
+% \doublespacing
+
+\usepackage{amsthm}
+\theoremstyle{definition}
+% \let\theorem\relax
+% \let\endtheorem\relax
+% \newtheorem{theorem}{Theorem}
+% \newtheorem{lemma}{Lemma}
+% \newtheorem{corollary}{Corollary}
+% \newtheorem{proposition}{Proposition}
+
+
+\dissertationDepartment      {Department of Computer Science and Engineering}
+\dissertationAuthorName      {Debendra Kumar Pal}
+\dissertationDateOfBirth     {09 June 2000}
+\dissertationDegree          {Master of Technology}
+\dissertationTitle           {Hippocampal Formation Segmentation in Nissl-Stained Fetal Brain Sections}
+\dissertationMonth           {December}
+\dissertationYear            {2025}
+\dissertationCertificateDate {December 2025}
+\dissertationType            {MTP Phase 1 Report}
+\dissertationGuides          {Prof. Manikandan Narayan}
+\dissertationCommitteeName   {Doctoral Committee}
+\dissertationImage           {logo_mtp.png}
+
+% \setupGlossaryAbbreviationsDefinitions
+% \NoListOfTables
+
+
+\begin{document}
+      \prematter
+      % \input 0-prematter/pre-quote
+      % \input 0-prematter/pre-dedication
+      \printCertificate
+      % \input 0-prematter/pre-list-of-publications
+%%
+%%
+\let\cleardoublepage\clearpage
+%%
+  \begin{FrontMatter}
+      % \listoftables
+      \printGlossaryAndAbbreviations
+      % \printNotation
+  \end{FrontMatter}
+%%
+%%
+%%
+  \begin{MainMatter}
+      \input 2-mainmatter/chapters/Introduction
+      \input 2-mainmatter/chapters/Preliminary
+      \input 2-mainmatter/chapters/Literature-Survey
+      \input 2-mainmatter/chapters/Methodology   
+      \input 2-mainmatter/chapters/results
+      \input 2-mainmatter/chapters/future_directions
+  \end{MainMatter}
+%%
+%%
+%%
+  \begin{BackMatter}
+      \printBibliographyReferences{references.bib}
+      % \printCV
+      % \printCommittee
+  \end{BackMatter}
+\end{document}

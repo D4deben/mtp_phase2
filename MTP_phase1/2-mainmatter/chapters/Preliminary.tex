@@ -1,0 +1,156 @@
+\chapter{Preliminaries}
+\label{chap:preliminaries}
+
+\begin{doublespacing}
+
+In this chapter, we define the segmentation problem formally, introduce the notation used in the rest of the report, and summarize key evaluation metrics and loss functions employed in Phase~1. We also briefly review the deep learning components that form the backbone of our models.
+
+\section{Problem Formulation}
+
+Let $\Omega \subset \mathbb{Z}^2$ denote the discrete grid of pixel coordinates in a Nissl-stained brain section. Each image is represented as a function
+\[
+    X : \Omega \to \mathbb{R}^C,
+\]
+where $C$ is the number of channels (here $C=1$ for grayscale Nissl images, which are typically replicated to three channels for compatibility with ImageNet-pretrained encoders). The corresponding ground truth segmentation mask is represented as
+\[
+    Y : \Omega \to \{0,1\},
+\]
+where $Y(i) = 1$ indicates that pixel $i \in \Omega$ belongs to the hippocampal formation, and $Y(i) = 0$ otherwise.
+
+A segmentation model is a function
+\[
+    f_\theta : \mathbb{R}^{|\Omega|\times C} \to [0,1]^{|\Omega|},
+\]
+parameterized by weights $\theta$, that maps the input image $X$ to a per-pixel probability map $\hat{Y} = f_\theta(X)$, where $\hat{Y}(i)$ is interpreted as the estimated probability that pixel $i$ is hippocampal. At inference time, a binary prediction mask $\tilde{Y}$ can be obtained by applying a threshold $\tau \in (0,1)$:
+\[
+    \tilde{Y}(i) = \mathbb{I}[\hat{Y}(i) \ge \tau].
+\]
+
+The goal of training is to learn parameters $\theta$ that minimize a suitable loss function $\mathcal{L}(Y,\hat{Y})$ over a dataset of labelled image–mask pairs $\{(X^{(n)}, Y^{(n)})\}_{n=1}^N$. A key challenge in this setting is that the positive class is extremely sparse: in typical sections, only \textbf{$0.1$--$1\%$} of pixels belong to the hippocampal formation, while the rest correspond to background brain tissue. This leads to severe \textbf{class imbalance} and necessitates loss functions and evaluation metrics that are sensitive to the minority class.
+
+\section{Evaluation Metrics}
+
+Let $\tilde{Y}$ be the predicted binary mask for a given image and $Y$ the ground truth mask. We define the usual pixel-wise quantities:
+\begin{align*}
+    \mathrm{TP} &= |\{i \in \Omega : \tilde{Y}(i) = 1,\, Y(i) = 1\}|,\\
+    \mathrm{FP} &= |\{i \in \Omega : \tilde{Y}(i) = 1,\, Y(i) = 0\}|,\\
+    \mathrm{TN} &= |\{i \in \Omega : \tilde{Y}(i) = 0,\, Y(i) = 0\}|,\\
+    \mathrm{FN} &= |\{i \in \Omega : \tilde{Y}(i) = 0,\, Y(i) = 1\}|.
+\end{align*}
+
+From these, we compute the following metrics:
+\begin{itemize}
+    \item \textbf{Pixel accuracy}:
+    \[
+        \mathrm{Acc} = \frac{\mathrm{TP} + \mathrm{TN}}{\mathrm{TP} + \mathrm{FP} + \mathrm{TN} + \mathrm{FN}}.
+    \]
+    This metric can be misleading under class imbalance because $\mathrm{TN}$ dominates.
+
+    \item \textbf{Precision} and \textbf{recall} for the positive (hippocampal) class:
+    \[
+        \mathrm{Precision} = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FP}}, \qquad
+        \mathrm{Recall} = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FN}}.
+    \]
+
+    \item \textbf{Dice coefficient} (F1-score):
+    \[
+        \mathrm{Dice} = \frac{2\,\mathrm{TP}}{2\,\mathrm{TP} + \mathrm{FP} + \mathrm{FN}}.
+    \]
+    Dice is a widely used overlap metric in medical image segmentation. It ranges from $0$ (no overlap) to $1$ (perfect overlap). \cite{dice_sorensen}
+
+    \item \textbf{Intersection over Union (IoU)}:
+    \[
+        \mathrm{IoU} = \frac{\mathrm{TP}}{\mathrm{TP} + \mathrm{FP} + \mathrm{FN}}.
+    \]
+    IoU (Jaccard index) is slightly more conservative than Dice, penalizing false positives more strongly.
+
+    \item \textbf{Specificity} for the negative class:
+    \[
+        \mathrm{Specificity} = \frac{\mathrm{TN}}{\mathrm{TN} + \mathrm{FP}}.
+    \]
+\end{itemize}
+
+In Phase~1, we use Dice and IoU as primary segmentation quality metrics, complemented by precision, recall, specificity and, when needed, precision–recall curves and their area under the curve (PR-AUC). For the section-level detection task, we use accuracy and AUC-ROC as primary metrics. In the broader medical imaging literature, such overlap-based metrics are also commonly reported on standardized benchmarks such as the Medical Segmentation Decathlon. \cite{simpson2022msd}
+
+Figure~\ref{fig:eval-metrics-illustration} provides a visual illustration of these metrics using set diagrams.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/evaluation_metrics_illustration.png}
+    \caption{Visual illustration of segmentation evaluation metrics. Each diagram shows the relationship between ground truth (blue circle) and prediction (green circle), with the formulas for computing precision, recall, IoU (Jaccard), and Dice coefficient.}
+    \label{fig:eval-metrics-illustration}
+\end{figure}
+
+\section{Loss Functions}
+
+Given the extreme foreground–background imbalance, careful choice of the loss function is essential.
+
+\subsection{Binary Cross-Entropy (BCE)}
+
+Assuming independence across pixels, the binary cross-entropy loss is
+\[
+    \mathcal{L}_{\mathrm{BCE}}(Y,\hat{Y}) = - \frac{1}{|\Omega|} \sum_{i \in \Omega}
+    \big( Y(i)\,\log \hat{Y}(i) + (1-Y(i))\,\log(1-\hat{Y}(i)) \big).
+\]
+BCE treats each pixel equally; without class weighting, the large number of background pixels dominates the loss. In practice we can introduce class weights $w_1, w_0$:
+\[
+    \mathcal{L}_{\mathrm{wBCE}}(Y,\hat{Y}) = - \frac{1}{|\Omega|} \sum_{i \in \Omega}
+    \big( w_1\,Y(i)\,\log \hat{Y}(i) + w_0\,(1-Y(i))\,\log(1-\hat{Y}(i)) \big),
+\]
+with $w_1 > w_0$ to emphasize the positive class.
+
+\subsection{Dice Loss}
+
+The soft Dice coefficient between $Y$ and $\hat{Y}$ can be written as
+\[
+    \mathrm{Dice}(Y,\hat{Y}) = \frac{2 \sum_{i \in \Omega} Y(i)\,\hat{Y}(i)}
+                                   {\sum_{i \in \Omega} Y(i) + \sum_{i \in \Omega} \hat{Y}(i) + \epsilon},
+\]
+where $\epsilon$ is a small constant for numerical stability. The corresponding Dice loss is
+\[
+    \mathcal{L}_{\mathrm{Dice}}(Y,\hat{Y}) = 1 - \mathrm{Dice}(Y,\hat{Y}).
+\]
+Dice loss directly optimizes overlap and is less sensitive to class imbalance, as it focuses on the correct alignment of the positive region instead of raw pixel counts. \cite{dice_sorensen}
+
+\subsection{Focal Loss}
+
+Focal loss modulates the cross-entropy to focus learning on hard examples. For a pixel with true label $y \in \{0,1\}$ and predicted probability $p$, the focal loss is
+\[
+    \mathcal{L}_{\mathrm{FL}}(y,p) =
+    \begin{cases}
+        -\alpha\, (1-p)^\gamma \log(p), & y = 1, \\
+        -(1-\alpha)\, p^\gamma \log(1-p), & y = 0,
+    \end{cases}
+\]
+where $\alpha \in (0,1)$ is a class-weighting factor and $\gamma \ge 0$ is the focusing parameter. For $\gamma > 0$, correctly classified examples with $p$ close to $1$ (or $0$) contribute very little to the loss, allowing the optimizer to concentrate on misclassified and uncertain pixels. In Phase~1 we use $\gamma = 2.0$ and $\alpha$ tuned to upweight the rare positive class. \cite{lin2017focal}
+
+\subsection{Combined Losses}
+
+To exploit the complementary benefits of these losses, we define:
+\begin{itemize}
+    \item \textbf{Basic Combined Loss}:
+    \[
+        \mathcal{L}_{\mathrm{basic}} = \mathcal{L}_{\mathrm{wBCE}} + \mathcal{L}_{\mathrm{Dice}}.
+    \]
+    \item \textbf{Improved Combined Loss}:
+    \[
+        \mathcal{L}_{\mathrm{improved}} = \mathcal{L}_{\mathrm{FL}} + \mathcal{L}_{\mathrm{Dice}}.
+    \]
+\end{itemize}
+The improved loss further down-weights easy background pixels relative to the basic combined loss, which we empirically find leads to better generalization to thin and small hippocampal structures.
+
+\section{Deep Learning Components}
+
+All segmentation models used in this work are convolutional encoder–decoder networks. We briefly outline the main building blocks:
+\begin{itemize}
+    \item \textbf{Convolutional layers} with ReLU or similar nonlinearities, which learn local filters capturing texture and edge patterns.
+    \item \textbf{Pooling and strided convolutions}, which reduce spatial resolution and increase receptive field size, allowing the network to capture contextual information.
+    \item \textbf{Upsampling layers} (transposed convolutions or interpolation + convolution) to recover full-resolution feature maps in the decoder.
+    \item \textbf{Skip connections} between encoder and decoder layers (U-Net family), which propagate high-resolution spatial information and are critical for accurate boundary delineation. \cite{ronneberger2015unet}
+    \item \textbf{Attention modules} (e.g., squeeze-and-excitation blocks, spatial-channel attention) that reweight feature channels and locations to emphasize hippocampal regions.
+    \item \textbf{Multi-scale context modules} (e.g., atrous spatial pyramid pooling in DeepLabv3+), which aggregate features at multiple receptive field sizes to handle variations in hippocampal size and shape. \cite{chen2018deeplabv3plus}
+\end{itemize}
+
+These components are composed into the architectures described in Chapter~\ref{chap:literature} and evaluated in Chapter~\ref{chap:results}.
+
+\end{doublespacing}

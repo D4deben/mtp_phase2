@@ -1,0 +1,36 @@
+\chapter{Introduction}
+
+\begin{doublespacing}
+
+The hippocampal formation (HF) is a core component of the medial temporal lobe and comprises a set of highly interconnected subregions, including the cornu ammonis (CA1--CA4), dentate gyrus, subiculum, presubiculum, parasubiculum, and entorhinal cortex. It plays a central role in episodic memory formation, spatial navigation, and learning, and is among the earliest brain structures affected in several neurological and psychiatric disorders, such as Alzheimer's disease, epilepsy, schizophrenia, and neurodevelopmental conditions \cite{squire2004memory, duvernoy2013human, small2011hippocampal}. Consequently, accurate delineation and quantitative analysis of the hippocampal formation are of critical importance for both basic neuroscience and translational clinical research.
+
+High-resolution histological staining techniques, particularly Nissl staining, provide detailed visualization of cytoarchitectural organization within the hippocampal formation. Such sections reveal variations in neuronal density, laminar structure, and cellular morphology that enable expert neuroanatomists to distinguish hippocampal subregions \cite{zilles2018architecture}. However, manual annotation of hippocampal regions across hundreds or thousands of serial histological sections is extremely time-consuming, subjective, and difficult to reproduce across experts. These challenges are exacerbated in developmental datasets, where anatomical landmarks evolve continuously with gestational age, tissue deformation is common, and inter-slice variability is substantial \cite{rakic2002neurogenesis, kostovic2014developmental}.
+
+This Master’s Thesis Project (MTP) focuses on developing deep learning-based methods for automatic detection and segmentation of the hippocampal formation in Nissl-stained fetal brain sections, using data derived from the \textbf{Sudha Gopalakrishnan Brain Centre (SGBC)} at IIT Madras. The SGBC \textbf{DHARANI} initiative has produced one of the most comprehensive multimodal resources for studying the developing human brain, including high-resolution histology, MRI, and three-dimensional reconstructions across multiple gestational ages \cite{dharani2025, iitm2024fetal}. Within the hippocampal formation subset, each specimen contains several hundred coronal Nissl sections, of which only a limited fraction is manually annotated with polygonal masks. A large number of intermediate sections remain unannotated, motivating the need for scalable and reliable automated methods.
+
+The overarching objective of this project is three parts:
+\begin{itemize}
+    \item In \textbf{Phase~1}, the focus is on designing and evaluating models that can:
+    \begin{itemize}
+        \item[\textbf{(a)}] Automatically detect whether a given Nissl-stained section contains any part of the hippocampal formation, and
+        \item[\textbf{(b}] Generate a pixel-level segmentation mask identifying the hippocampal formation as a foreground class.
+        \item[\textbf{(c)}] Extending the \textbf{1(b)} to multi-calss segmentation of specific hippocampal formation subregion.
+    \end{itemize}
+        \par This phase concentrates on challenges specific to histological data, including extreme class imbalance, specimen-level variability, and the selection of robust architectures and loss functions.
+    \item \textbf{Phase 2: Semi-Supervised Learning}
+        \par This phase focus on repeating the objective of phase 1 (a, b and c) within a semi-supervised framework. Specifically using the spartial sequence of the labelled data as a reference to level the intermediate unannotated images. 
+    \item \textbf{Phase 3: Multimodal Intregation with Generative AI}
+        \par Integration with MRI data to build a multimodal, age-conditioned generative AI pipeline. The long-term goal is to model neuroanatomical development by learning mappings between brain structures at gestational age $x$ and age $y$, extracting key developmental changes, and helping to identify and map unexplored regions in the fetal brain atlas \cite{hu2024m2lc, loRAPT2024, naturegenai2025}.
+\end{itemize}
+Deep convolutional neural networks (CNNs), particularly encoder--decoder architectures such as U-Net and its variants, have become the dominant paradigm for medical image segmentation \cite{ronneberger2015unet, milletari2016vnet}. These architectures are well suited for biomedical imaging due to their ability to combine local detail with global contextual information via skip connections. Nevertheless, hippocampal segmentation for fetal brain remains a challenging task. The hippocampal formation occupies a relatively small fraction of the brain slice, exhibits complex curved geometry, and varies significantly across gestational ages and imaging modalities (histology versus MRI). These factors lead to severe class imbalance and necessitate models that can leverage multi-scale contextual cues while preserving fine anatomical boundaries \cite{lin2017focal, sudre2017dice}.
+
+This report documents the work undertaken in Phase~1 of the MTP. The main contributions of this phase are summarized as follows:
+Construction of a curated hippocampal formation dataset from the DHARANI fetal brain atlas, comprising 302 annotated Nissl sections with specimen-level train/validation/test splits.
+Then implementation and comparative evaluation of multiple deep learning segmentation architectures, including U-Net with a ResNet-34 encoder, DeepLabV3+ with a ResNet-34 encoder, and Attention U-Net, using the \texttt{segmentation\_models.pytorch} framework \cite{yakubovskiy2020smp}.
+Extended training experiments, including resumed training from saved checkpoints, leading to improved convergence and higher validation Dice scores.
+Design and application of a combined Binary Cross-Entropy and Dice loss function to address extreme pixel-level class imbalance (approximately 1:580 foreground-to-background ratio).
+Quantitative and qualitative evaluation of segmentation performance, achieving a \textbf{best validation Dice score of 0.5227} using the resumed U-Net model.
+
+The remainder of this report is organized as follows. Chapter~\ref{chap:preliminaries} introduces the mathematical formulation of the segmentation problem, relevant evaluation metrics, and necessary deep learning background. Chapter~\ref{chap:literature} surveys related work on hippocampal segmentation, fetal brain atlases, and deep learning methods in medical imaging. Chapter~\ref{chap:methodology} details the dataset preparation, model architectures, and training methodology employed in this work. Chapter~\ref{chap:results} presents the experimental results obtained in Phase~1. Finally, Chapter~\ref{chap:future} outlines planned extensions to multi-class hippocampal subregion segmentation, MRI integration, and age-conditioned generative modelling in Phase~2.
+
+\end{doublespacing}

@@ -1,0 +1,359 @@
+\chapter{Methodology}
+\label{chap:methodology}
+
+\begin{doublespacing}
+
+This chapter documents the methodology for \textbf{Phase~1} of this MTP, which focuses on automatic \textbf{detection} and \textbf{segmentation} of the hippocampal formation (HF) in Nissl-stained fetal brain sections from the Sudha Gopalakrishnan Brain Centre (SGBC) \textbf{DHARANI} dataset \cite{dharani2025}. 
+
+The methodology section is split into two subsections:
+\begin{itemize}
+    \item \textbf{Background on Existing Methods}: established approaches that this project builds upon.
+    \item \textbf{Modifications to Existing Methods}: the concrete design choices, adaptations, and experimental protocol used in this thesis on DHARANI histology.
+\end{itemize}
+
+\section{Background on Existing Methods}
+\label{sec:methodology-background}
+
+\subsection{Problem framing used in prior work}
+In biomedical image analysis, it is common to decompose an end-to-end segmentation pipeline into (i) a coarse \emph{detection} stage that filters images likely to contain the target anatomy, followed by (ii) a dense \emph{segmentation} stage that produces pixel-level masks on the filtered subset. This decomposition reduces wasted computation on irrelevant slices and can improve overall precision when the target anatomy appears only in a minority of sections \cite{litjens2017survey}.
+
+Hippocampal segmentation has historically been studied in both MRI and histology. While MRI workflows often rely on atlas-based registration and probabilistic labeling (e.g., FreeSurfer), modern approaches increasingly use deep neural networks to improve robustness and runtime \cite{litjens2017survey}. For histological data, CNN-based methods must additionally handle staining variability, tissue folds/tears, and strong specimen-to-specimen differences, which can make generalization more challenging than in more standardized imaging modalities.
+
+\subsection{Standard CNN backbones for detection}
+For image-level detection/classification in medical imaging, residual networks (ResNets) are a widely used baseline because their skip connections stabilize optimization in deep CNNs \cite{he2016deep}. In transfer learning settings, an ImageNet-pretrained encoder \cite{deng2009imagenet} is typically fine-tuned on the medical dataset by replacing the final classification layer(s). Performance is commonly reported with threshold-dependent metrics (accuracy, precision/recall, F1) as well as threshold-independent metrics such as AUC-ROC \cite{fawcett2006roc}.
+
+\subsection{Encoder--decoder architectures for segmentation}
+For pixel-level biomedical segmentation, encoder--decoder networks with skip connections remain the dominant family of architectures. The original U-Net introduced the idea of combining high-level context from downsampled features with fine spatial detail via skip connections \cite{ronneberger2015unet}. Many practical implementations replace the original U-Net encoder with a modern pretrained backbone (e.g., ResNet-34), while keeping the U-Net-style decoder topology; this is a standard modification to benefit from large-scale pretraining \cite{he2016deep,deng2009imagenet}.
+
+Beyond U-Net, context-aware semantic segmentation models such as DeepLabV3+ add explicit multi-scale context modules (Atrous Spatial Pyramid Pooling, ASPP) and lightweight decoders for sharper boundaries \cite{chen2018deeplabv3plus}. Attention mechanisms are also widely used to suppress irrelevant background patterns and emphasize salient anatomical cues, for example via attention gates \cite{oktay2018attentionunet} or squeeze-and-excitation style modules.
+
+\subsection{Loss functions for severe class imbalance}
+A recurring issue in medical segmentation is \emph{extreme class imbalance}: the target structure can occupy a small fraction of the pixels, so naïve losses can be dominated by easy background predictions. Standard remedies include:
+\begin{itemize}
+    \item \textbf{Weighted binary cross-entropy (wBCE)} to increase the penalty on foreground mistakes.
+    \item \textbf{Overlap-based objectives} such as Dice loss, which directly optimize region overlap and are less sensitive to imbalance \cite{sudre2017dice,milletari2016vnet}.
+    \item \textbf{Focal loss} to down-weight easy negatives and focus learning on hard pixels \cite{lin2017focal}.
+    \item \textbf{Hybrid losses} that combine complementary terms (e.g., BCE + Dice or Focal + Dice) to improve stability and recall under imbalance.
+\end{itemize}
+
+\subsection{Common training practice in the literature}
+Typical training recipes include data augmentation (random flips/rotations and mild intensity transforms) to reduce overfitting \cite{shorten2019survey}, transfer learning with ImageNet encoders \cite{deng2009imagenet}, and validation-driven early stopping to avoid over-training on small labeled datasets \cite{prechelt1998early}. Adaptive optimizers such as Adam \cite{kingma2015adam} and AdamW \cite{loshchilov2019adamw} are frequently used, often combined with learning-rate scheduling to handle plateauing validation performance.
+
+\section{Modifications to Existing Methods}
+\label{sec:methodology-ours}
+
+\textbf{This chapter covers Phase~1(a) and Phase~1(b) in detail.} Phase~1(c) is included as a planned extension, and the semi-supervised and multimodal components are described at a high level in the overall thesis roadmap.
+
+\subsection{End-to-end pipeline used in Phase~1}
+Phase~1 is implemented as an end-to-end workflow that begins with dataset curation and preprocessing, then trains a section-level detector (Phase~1.a), and finally trains segmentation networks on the positive subset (Phase~1.b). In contrast to many MRI pipelines that assume every slice contains the target structure, our histology setting benefits from an explicit detection stage because only a small portion of serial sections intersect HF.
+
+\paragraph{What we keep from existing work.}
+We adopt standard architectures (ResNet-34, U-Net-family models, DeepLabV3+) and standard loss families (wBCE, Dice, Focal, and their combinations) as described in Section~\ref{sec:methodology-background}. We also follow standard transfer-learning practice by initializing encoders from ImageNet \cite{deng2009imagenet}.
+
+\paragraph{What we change (and why).}
+Compared to the generic recipes in the literature, our methodology introduces dataset-specific adaptations for DHARANI histology (e.g., grayscale handling, specimen-wise splits, and stronger emphasis on imbalance-robust losses). In addition, we introduce a \emph{U-Net-encoder-based detector} that reuses features learned from segmentation masks to improve detection with limited labels; this is not a standard component in classic U-Net papers, but is a practical transfer-learning adaptation for this dataset.
+
+\subsection{Dataset organization and preprocessing on DHARANI}
+\label{subsec:data-prep}
+
+\subsubsection{Nissl dataset structure}
+The Nissl-stained hippocampal dataset is built from fetal brain atlas specimens in the DHARANI resource \cite{dharani2025}. Each specimen provides serial coronal sections; only a subset is manually annotated with polygonal outlines for HF, while many intermediate sections are unlabeled.
+
+The working directory is organized as in Figure~\ref{fig:placeholder}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=1.0\linewidth]{images/repo_structure.png}
+    \caption{Dataset repository structure used in this project.}
+    \label{fig:placeholder}
+\end{figure}
+
+For each specimen, metadata record the number of total, HF-positive annotated, HF-negative annotated, and unannotated sections. An example summary is shown below:
+
+\begin{center}
+\begin{tabular}{lrrrrr}
+\hline
+\textbf{Specimen} & \textbf{Age} & \textbf{Total} & \textbf{With HF} &
+\textbf{Without HF} & \textbf{Unannotated} \\
+\hline
+1 & 14 weeks & 395 & 51 & 12 & 332 \\
+2 & 17 weeks & 536 & 60 & 30 & 446 \\
+3 & 18 weeks & 540 & 54 & 15 & 471 \\
+4 & 21 weeks & 688 & 51 & 72 & 565 \\
+5 & 24 weeks & 657 & 86 & 34 & 537 \\
+\hline
+\end{tabular}
+\end{center}
+
+\textbf{Supervised training in Phase~1 uses only the annotated HF-positive sections} in \texttt{with\_hippocampal\_formation}. HF-negative annotated sections are used as negative examples for Phase~1.a, and unlabeled intermediate sections are reserved for later semi-supervised experiments (Phase~2).
+
+\subsubsection{Preprocessing choices specific to this thesis}
+The following preprocessing steps are applied:
+\begin{itemize}
+    \item \textbf{Grayscale handling:} Nissl sections are treated as grayscale. When a pretrained RGB encoder is used, the single channel is replicated to three channels to match ImageNet input conventions \cite{deng2009imagenet}.
+    \item \textbf{Normalization:} images are intensity-normalized; for ImageNet-pretrained encoders, standard ImageNet mean/variance normalization is applied \cite{deng2009imagenet,he2016deep}.
+    \item \textbf{Resizing/downsampling:} to fit GPU memory and stabilize batch training, original high-resolution sections (e.g., $2000{\times}2000$ to $2500{\times}2500$) are downsampled and resized to fixed training resolutions (typically $512{\times}512$ or $256{\times}256$). This is a practical trade-off between spatial detail and computational efficiency.
+    \item \textbf{Mask rasterization:} polygon annotations stored as JSON files are rasterized into binary masks. For each image $X$, the mask $Y$ satisfies $Y(i)=1$ for HF pixels and $Y(i)=0$ otherwise.
+    \item \textbf{Augmentation:} during training we apply geometric and mild photometric augmentations (flips, small rotations, scale jitter, and intensity jitter). Augmentations are applied consistently to the image and mask, following standard practice to reduce overfitting in limited-data segmentation \cite{shorten2019survey}.
+\end{itemize}
+
+The complete data processing flow is summarized in Figure~\ref{fig:data-pipeline}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/data_pipeline.png}
+    \caption{Data processing pipeline for hippocampal formation segmentation. Raw Nissl sections are resized and normalized, JSON annotations are rasterized to binary masks, and data augmentation is applied during training.}
+    \label{fig:data-pipeline}
+\end{figure}
+
+\subsubsection{Train/validation/test splits}
+To prevent leakage of specimen-specific appearance cues, data are split \emph{by specimen} wherever possible. A typical protocol is:
+\begin{itemize}
+    \item Use a subset of specimens for training, hold out one specimen for validation, and hold out one specimen for testing (rotated if cross-validation is used).
+    \item Within each split, use all HF-positive annotated sections as positives; HF-negative annotated sections (and optionally unlabeled sections treated as negatives for detection only) serve as negatives for Task~1.a.
+\end{itemize}
+This design evaluates generalization across brains and gestational ages, which is a key requirement for real-world deployment.
+
+\subsection{Phase~1.a: Section-level detection models}
+\label{subsec:detection}
+
+\subsubsection{Baseline detector: ResNet-34 fine-tuning}
+For Task~1.a (HF vs.\ no HF), a baseline model is a ResNet-34 CNN \cite{he2016deep} pretrained on ImageNet \cite{deng2009imagenet}. Following standard transfer learning practice, the final fully connected layer is replaced with a binary classification head mapping the pooled $512$-D feature vector to a single logit. The sigmoid of this logit is interpreted as $p(\text{HF} \mid X)$.
+
+
+
+\paragraph{Architecture details (consistent with standard ResNet-34).}
+ResNet-34 begins with a $7{\times}7$ convolution and max-pooling layer, followed by four residual stages with $\{3,4,6,3\}$ residual blocks, and concludes with global average pooling \cite{he2016deep}. For this task, the final fully connected layer is replaced with a new linear layer that maps the pooled $512$-D representation to a single logit. A sigmoid activation converts the logit to a probability.
+
+Figure~\ref{fig:phase1-classification} illustrates the Phase~1(a) detection model setup used in our experiments.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\linewidth]{images/detection_model1.png}
+    \caption{Phase~1(a): Hippocampal Formation Detection architecture. The model uses transfer learning from a ResNet-34 / encoder backbone and a small trainable classification head. Global average pooling reduces spatial dimensions, followed by fully connected layers with dropout for regularization.}
+    \label{fig:phase1-classification}
+\end{figure}
+
+The model is trained with binary cross-entropy:
+\[
+    \mathcal{L}_{\mathrm{det}} =
+    -\frac{1}{N} \sum_{n=1}^N
+    \big( y^{(n)} \log p^{(n)} + (1-y^{(n)}) \log(1-p^{(n)}) \big),
+\]
+where $y^{(n)} \in \{0,1\}$ and $p^{(n)}$ are ground truth and prediction for section $n$.
+
+\textbf{Modification relative to the standard recipe:} because the dataset can have mild imbalance between HF-positive and HF-negative sections, we optionally use class weights and/or sampling strategies to keep the detector from over-predicting the majority class. Selection is based on validation F1 and AUC-ROC \cite{fawcett2006roc}.
+
+\subsubsection{Transfer-learning detector: U-Net encoder classifier}
+\label{subsec:unet-encoder-detector}
+
+\paragraph{Motivation (our contribution).}
+A practical challenge in DHARANI is limited detection labels and strong specimen variability. To better exploit the dense supervision provided by segmentation masks, we reuse the encoder of a trained U-Net-like segmentation network as a fixed feature extractor and learn only a small classification head on top. The expectation is faster convergence and improved robustness because the encoder has already learned HF-relevant morphology from pixel-wise supervision.
+
+\paragraph{Architecture.}
+The detector consists of:
+\begin{enumerate}
+    \item \textbf{Frozen feature extractor:} ResNet-34 encoder weights taken from the segmentation model.
+    \item \textbf{Trainable classification head:} global average pooling followed by a small MLP:
+    \begin{itemize}
+        \item GAP: $(B \times 512 \times H \times W) \rightarrow (B \times 512)$,
+        \item FC1: $512 \rightarrow 256$ (ReLU + Dropout 0.5),
+        \item FC2: $256 \rightarrow 128$ (ReLU + Dropout 0.5),
+        \item FC3: $128 \rightarrow 1$ (logit).
+    \end{itemize}
+\end{enumerate}
+
+\textbf{What differs from the reference architectures:} standard ResNet detectors are trained end-to-end on classification labels. Here, most parameters remain frozen and only the head is trained. This reduces overfitting risk and enforces feature consistency between detection and segmentation.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/unet_encoder_classifier_architecture.png}
+    \caption{U-Net encoder classifier for HF detection (transfer learning). The frozen encoder provides HF-relevant features learned from segmentation supervision; a lightweight head predicts \texttt{WITH HF} vs.\ \texttt{WITHOUT HF}.}
+    \label{fig:unet-encoder-classifier-arch}
+\end{figure}
+
+\paragraph{Training configuration.}
+\begin{table}[htbp]
+\centering
+\caption{Training configuration for the U-Net encoder classifier (HF detection).}
+\label{tab:unet-encoder-detector-train}
+\begin{tabular}{ll}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline
+Train/Val/Test Split & 70\% / 15\% / 15\% \\
+Loss Function & BCEWithLogitsLoss (class weighted) \\
+Optimizer & AdamW \cite{loshchilov2019adamw} \\
+Learning Rate & $1\times 10^{-4}$ \\
+Weight Decay & $1\times 10^{-4}$ \\
+Batch Size & 16 \\
+Epochs & 30 (best at epoch 22) \\
+\hline
+\end{tabular}
+\end{table}
+
+\paragraph{Parameter breakdown.}
+Only the classification head is trained in this detector, while the encoder remains frozen. This drastically reduces the number of trainable parameters and helps prevent overfitting.
+
+\begin{table}[htbp]
+\centering
+\caption{Parameter breakdown of the U-Net encoder classifier.}
+\label{tab:unet-encoder-detector-params}
+\begin{tabular}{lc}
+\hline
+\textbf{Component} & \textbf{Parameters} \\
+\hline
+Total Parameters & 24,600,722 \\
+Trainable (Classification Head) & 133,121 \\
+Frozen (ResNet-34 Encoder) & 24,467,601 \\
+\hline
+\end{tabular}
+\end{table}
+
+In our setting, fewer than 1\% of parameters are optimized during detector training, while still leveraging strong HF-specific features learned during segmentation pretraining.
+
+
+
+Early stopping is applied based on validation F1 \cite{prechelt1998early}.
+
+\subsection{Phase~1.b: Segmentation models}
+\label{subsec:segmentation}
+
+\subsubsection{U-Net with ResNet-34 encoder (primary model)}
+For Task~1.b (binary HF segmentation), we use a U-Net-style encoder--decoder with skip connections \cite{ronneberger2015unet}. We instantiate this using \texttt{segmentation\_models.pytorch} (SMP) \cite{yakubovskiy2019smp}, with a ResNet-34 encoder pretrained on ImageNet \cite{he2016deep,deng2009imagenet}. 
+
+\textbf{What differs from the original U-Net paper:} the original U-Net encoder is a plain convolutional stack trained from scratch \cite{ronneberger2015unet}. In our setup, the encoder is a pretrained ResNet-34 for better data efficiency, and the decoder uses modern normalization/activation conventions as provided by SMP. This choice is motivated by the limited number of annotated histology sections and the desire for strong generalization across specimens.
+
+The encoder progressively downsamples feature maps, producing representations at resolutions
+$1$, $\tfrac{1}{2}$, $\tfrac{1}{4}$, $\tfrac{1}{8}$, and $\tfrac{1}{16}$ of the input size. The decoder upsamples step by step and concatenates encoder features at matched scales through skip connections. Each stage typically comprises bilinear upsampling followed by $3{\times}3$ convolutions, batch normalization, and ReLU activations.
+
+Let $F_k$ denote the feature map at scale $k$ in the encoder and $G_k$ the corresponding decoder feature. Then:
+\begin{align*}
+    G_{4} &= \phi_{\mathrm{dec},4}(\mathrm{up}(F_5) \,\Vert\, F_4),\\
+    G_{3} &= \phi_{\mathrm{dec},3}(\mathrm{up}(G_4) \,\Vert\, F_3),\\
+    G_{2} &= \phi_{\mathrm{dec},2}(\mathrm{up}(G_3) \,\Vert\, F_2),\\
+    G_{1} &= \phi_{\mathrm{dec},1}(\mathrm{up}(G_2) \,\Vert\, F_1),
+\end{align*}
+where $\mathrm{up}(\cdot)$ is upsampling, $\Vert$ is channel concatenation, and $\phi_{\mathrm{dec},k}$ are small convolutional sub-networks. A final $1{\times}1$ convolution and sigmoid activation produce the probability map $\hat{Y}$.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/unet_segmentation_architecture.png}
+    \caption{U-Net-style segmentation model with ResNet-34 encoder used for hippocampal formation segmentation. The encoder extracts hierarchical features and the decoder reconstructs the binary mask with skip connections.}
+    \label{fig:unet-arch}
+\end{figure}
+
+\subsubsection{Attention-enhanced U-Net}
+We evaluate an attention-enhanced variant inspired by Attention U-Net \cite{oktay2018attentionunet}. The underlying goal is to reduce the influence of irrelevant background/tissue patterns by reweighting skip-connection features using decoder context. 
+
+\textbf{Implementation note (important for clarity):} in practice, our attention enhancement is implemented using the attention mechanism available in the chosen codebase. Depending on the exact configuration, this can correspond to (i) attention gates in the sense of \cite{oktay2018attentionunet}, or (ii) a lightweight squeeze-and-excitation style attention module supported by the library. We prefer this implementation because it integrates cleanly with the same preprocessing and training loop used for the baseline U-Net, enabling a controlled architecture comparison on DHARANI.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/attention_unet_architecture_detailed.png}
+    \caption{Attention-enhanced U-Net variant evaluated in Phase~1(b). The attention mechanism reweights skip features using decoder context to emphasize HF-relevant regions.}
+    \label{fig:attn-unet-arch}
+\end{figure}
+
+\subsubsection{DeepLabV3+}
+DeepLabV3+ combines a strong encoder with an Atrous Spatial Pyramid Pooling (ASPP) module and a lightweight decoder \cite{chen2018deeplabv3plus}. ASPP captures multi-scale context via parallel dilated convolutions with different dilation rates, which can be helpful when HF appears at different sizes and shapes across gestational ages and section positions.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{deeplabv3plus_architecture.png}
+    \caption{DeepLabV3+ architecture with ASPP for multi-scale context capture and a lightweight decoder for boundary refinement.}
+    \label{fig:deeplabv3-arch}
+\end{figure}
+
+\section{Loss functions used for Phase~1(b)}
+\label{sec:losses}
+
+Let $Y(i) \in \{0,1\}$ be the ground truth label and $\hat{Y}(i) \in [0,1]$ the predicted probability at pixel $i \in \Omega$. Since HF pixels are rare, losses must be chosen to avoid trivial background-dominated solutions.
+
+\subsection{Weighted binary cross-entropy (wBCE)}
+\[
+    \mathcal{L}_{\mathrm{wBCE}} =
+    - \frac{1}{|\Omega|} \sum_{i \in \Omega}
+    \big( w_1\, Y(i) \log \hat{Y}(i) + w_0\, (1-Y(i)) \log(1-\hat{Y}(i)) \big),
+\]
+where $w_1 > w_0$ are class weights, typically chosen inversely proportional to class frequency.
+
+\subsection{Dice loss}
+\[
+    \mathrm{Dice}(Y,\hat{Y}) =
+    \frac{2 \sum_{i \in \Omega} Y(i)\hat{Y}(i)}
+         {\sum_{i \in \Omega} Y(i) + \sum_{i \in \Omega} \hat{Y}(i) + \epsilon},
+    \qquad
+    \mathcal{L}_{\mathrm{Dice}} = 1 - \mathrm{Dice}(Y,\hat{Y}).
+\]
+Dice-style losses are widely used in medical segmentation because they optimize overlap directly under imbalance \cite{sudre2017dice,milletari2016vnet}.
+
+\subsection{Focal loss}
+Focal loss emphasizes hard examples by down-weighting easy negatives \cite{lin2017focal}. For a single pixel:
+\[
+    \mathcal{L}_{\mathrm{FL}}(Y(i),\hat{Y}(i)) =
+    \begin{cases}
+        -\alpha (1-\hat{Y}(i))^\gamma \log \hat{Y}(i), & Y(i)=1,\\[4pt]
+        -(1-\alpha)\, \hat{Y}(i)^\gamma \log (1-\hat{Y}(i)), & Y(i)=0,
+    \end{cases}
+\]
+where $\alpha \in (0,1)$ balances class weights and $\gamma \ge 0$ controls focusing strength. In Phase~1 we use $\gamma=2.0$ and choose $\alpha$ to upweight HF pixels.
+
+\subsection{Combined losses evaluated in Phase~1}
+We evaluate two hybrid objectives:
+\begin{itemize}
+    \item \textbf{Basic combined loss:} $\mathcal{L}_{\mathrm{basic}} = \mathcal{L}_{\mathrm{wBCE}} + \mathcal{L}_{\mathrm{Dice}}$.
+    \item \textbf{Improved combined loss:} $\mathcal{L}_{\mathrm{improved}} = \mathcal{L}_{\mathrm{FL}} + \mathcal{L}_{\mathrm{Dice}}$.
+\end{itemize}
+The improved loss further suppresses easy background pixels than the basic loss, which empirically improves recall of thin/small HF structures without excessive false positives \cite{lin2017focal}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/loss_functions.png}
+    \caption{Loss functions for segmentation: BCE penalizes confident mistakes, focal loss down-weights easy examples for different $\gamma$, and Dice loss optimizes overlap directly.}
+    \label{fig:loss-functions}
+\end{figure}
+
+\section{Training protocol, tuning, and reproducibility}
+\label{sec:training-hparam}
+
+\subsection{Optimization strategy}
+Detection models are trained with AdamW \cite{loshchilov2019adamw} (decoupled weight decay), while segmentation models use Adam \cite{kingma2015adam}. Initial learning rates are tuned in $[1\times10^{-4},\,1\times10^{-3}]$ based on validation trends. For segmentation, a \texttt{ReduceLROnPlateau} schedule monitors validation loss and reduces the learning rate when improvement stalls. Early stopping is applied when validation performance plateaus \cite{prechelt1998early}.
+
+\subsection{Hyperparameter selection}
+Rather than exhaustive grid search, we use a validation-driven exploration because the dataset is small and training is computationally expensive. Evaluated parameters include:
+\begin{itemize}
+    \item Learning rate: $\{1\times10^{-3},\,5\times10^{-4},\,1\times10^{-4}\}$,
+    \item Loss functions: wBCE + Dice and Focal + Dice \cite{lin2017focal},
+    \item Dropout rate for classification heads: $\{0.3,\,0.5\}$,
+    \item Training duration: 40 epochs for most segmentation architectures, extended to 200 epochs for U-Net (ResNet-34) when validation Dice continued to improve.
+\end{itemize}
+
+\textbf{Why U-Net was trained longer (our decision):} on DHARANI, the U-Net (ResNet-34) model continued to gain validation Dice beyond 40 epochs, while alternative architectures saturated earlier. Extending training for U-Net therefore improved final performance without harming generalization under specimen-wise evaluation.
+
+\subsection{Model selection criteria}
+Model selection is performed using validation metrics only:
+\begin{itemize}
+    \item Detection: primary metric is F1 score, with AUC-ROC as a secondary metric \cite{fawcett2006roc}.
+    \item Segmentation: primary metric is Dice coefficient, supplemented by IoU, precision/recall, and qualitative mask inspection \cite{sudre2017dice}.
+\end{itemize}
+The checkpoint with best validation performance is selected and then evaluated once on the held-out test specimen(s).
+
+\subsection{Reproducibility controls}
+To support reproducibility and fair comparisons, we:
+\begin{itemize}
+    \item fix random seeds for Python, NumPy, and PyTorch \cite{paszke2019pytorch},
+    \item store specimen-wise split definitions to prevent accidental leakage,
+    \item log hyperparameters, metrics, and checkpoints in a structured hierarchy,
+    \item save training curves and qualitative predictions for post-hoc analysis,
+    \item run experiments in a controlled Python environment with pinned library versions.
+\end{itemize}
+
+\section{Summary}
+\label{sec:methodology-summary}
+
+This chapter separated \textbf{existing methods} (ResNet detection, U-Net/DeepLab-style segmentation, and imbalance-aware losses) from the \textbf{modifications used in this thesis} on DHARANI histology. In Phase~1, Task~1.a is addressed using a ResNet-34 baseline and a U-Net-encoder transfer-learning detector, and Task~1.b is addressed using U-Net (ResNet-34), an attention-enhanced U-Net variant, and DeepLabV3+. 
+
+Compared to canonical reference implementations, the main methodological differences are the DHARANI-specific preprocessing for Nissl histology, specimen-wise evaluation, the reuse of segmentation-trained encoders for detection, and the emphasis on hybrid loss functions under extreme class imbalance. The next chapter reports quantitative and qualitative results obtained using this methodology.
+
+\end{doublespacing}

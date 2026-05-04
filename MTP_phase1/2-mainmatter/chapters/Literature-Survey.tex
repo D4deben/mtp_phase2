@@ -1,0 +1,56 @@
+\chapter{Literature Survey}
+\label{chap:literature}
+
+\begin{doublespacing}
+
+This chapter surveys related work across three major dimensions relevant to this project:
+(i) anatomical and functional importance of the hippocampal formation,
+(ii) automated hippocampus segmentation in histology and MRI using deep learning, and
+(iii) general-purpose deep learning architectures and class-imbalance handling strategies for medical image segmentation.
+
+\section{Hippocampal Formation and Its Importance}
+
+The hippocampal formation consists of several interconnected subregions, including CA1--CA4, dentate gyrus, subiculum, presubiculum, parasubiculum, and the entorhinal cortex. These regions form a canonical trisynaptic circuit that supports episodic memory encoding, spatial navigation, and learning \cite{squire2004memory, duvernoy2013human}. Structural and functional alterations of the hippocampus are strongly associated with neurological disorders such as Alzheimer’s disease, temporal lobe epilepsy, and depression, as well as psychiatric and neurodevelopmental conditions \cite{small2011hippocampal, barkhof2014imaging}. Consequently, hippocampal volume, shape, and subfield-specific measurements are widely used as biomarkers in neuroimaging and clinical studies.
+
+In the developmental context, fetal and neonatal hippocampal maturation is of particular interest, as abnormal growth trajectories may reflect early markers of neurodevelopmental disorders \cite{kostovic2014developmental}. However, accurate delineation of hippocampal structures in fetal brain data remains challenging. Anatomical landmarks evolve rapidly across gestational ages, and inter-subject variability is high. Histological staining techniques, especially Nissl staining, provide high-resolution cytoarchitectural detail that enables expert neuroanatomists to identify hippocampal boundaries and subregions based on neuronal density and laminar organization \cite{zilles2018architecture}. Such histology-derived annotations can serve as reliable references or ``ground truth'' for validating MRI-based fetal brain atlases \cite{dharani2025, iitm2024fetal}.
+
+\section{Hippocampus Segmentation in Histology}
+
+Automated segmentation of hippocampal subregions in histological sections has gained increasing attention in recent years, driven by advances in deep learning and the availability of high-resolution annotated datasets. A representative example is the CAseg framework, which targets segmentation of the CA2 subfield in Nissl-stained \textbf{mouse hippocampus} using a U-Net-based architecture \cite{fnana2023caseg}. The authors demonstrate that a relatively shallow U-Net, combined with dropout regularization and post-processing using clustering-based refinement, can achieve F1 scores comparable to expert annotations.
+
+Other recent approaches explore region-guided and generative frameworks for histological hippocampal segmentation. For instance, ROIsGAN introduces a region-guided generative adversarial network to improve murine hippocampal subregion segmentation under limited annotation regimes \cite{roisgan2024}. These methods highlight the potential of leveraging spatial priors and generative modeling to improve segmentation robustness in histology.
+
+The work presented in this thesis is conceptually aligned with these efforts but differs in several key aspects. First, we target the entire hippocampal formation rather than a single subfield. Second, our dataset consists of human fetal histological sections rather than rodent data, introducing additional challenges due to developmental variability. Finally, Phase~1 of this project emphasizes systematic comparison of multiple segmentation architectures and loss functions, establishing a strong baseline before extending to multi-class subregion segmentation in Phase~2.
+
+\section{Hippocampus Segmentation in MRI}
+
+Hippocampus segmentation in MRI has been extensively studied in adult and pediatric populations. Classical approaches, such as those implemented in FreeSurfer, rely on atlas-based registration, deformable models, and probabilistic labeling \cite{fischl2002freesurfer}. While accurate, these methods are computationally intensive and sensitive to atlas quality and registration errors.
+
+More recent approaches adopt deep convolutional neural networks (CNNs), including U-Net, 3D U-Net, V-Net, and UNETR, achieving Dice coefficients in the range of $0.78$--$0.92$ on adult hippocampus datasets \cite{milletari2016vnet, hatamizadeh2022unetr}. Several comparative studies show that architectural choices, data augmentation strategies, and loss functions play a critical role in segmentation accuracy \cite{sudre2017dice}.
+
+Transformer-based and hybrid CNN--Transformer architectures have recently been explored for hippocampal and brain subfield segmentation, leveraging long-range dependencies and global context \cite{loRAPT2024, hatamizadeh2022unetr}. However, such models typically require large labeled datasets and significant computational resources, which limits their applicability in fetal imaging scenarios.
+
+Fetal and neonatal MRI segmentation poses additional challenges due to lower signal-to-noise ratio, motion artifacts, partial volume effects, and rapidly changing anatomy. Only a limited number of works address automated fetal hippocampus segmentation, often using multi-atlas registration or shallow CNN-based methods \cite{feta2024}. In contrast, the present project adopts a histology-first strategy: by establishing a robust segmentation pipeline in high-resolution Nissl-stained sections, we aim to later inform and guide MRI-based segmentation in Phase~2 through multimodal integration.
+
+\section{Deep Learning Architectures for Medical Image Segmentation}
+
+Encoder--decoder architectures, particularly U-Net and its variants, have become the de facto standard for biomedical image segmentation \cite{ronneberger2015unet}. The symmetric structure with skip connections allows U-Net to preserve fine spatial details while aggregating contextual information at multiple scales.
+
+Several extensions have been proposed to address limitations of the original U-Net. U-Net++ introduces nested and dense skip connections to reduce the semantic gap between encoder and decoder features \cite{zhou2018unetpp}. Attention U-Nets incorporate attention gates or squeeze-and-excitation (SE) mechanisms to emphasize salient regions and suppress irrelevant background activations \cite{oktay2018attention}. DeepLabv3+ employs atrous spatial pyramid pooling (ASPP) to capture multi-scale context, followed by a lightweight decoder for boundary refinement \cite{chen2018deeplabv3plus}. MA-Net further integrates multi-scale attention mechanisms tailored for medical images \cite{fan2020manet}.
+
+In this project, we implement a subset of these architectures using the \texttt{segmentation\_models.pytorch} library \cite{yakubovskiy2020smp}, including U-Net with pretrained encoders, attention-enhanced U-Nets (via SCSE modules), U-Net++, DeepLabv3+, and MA-Net. This enables a controlled comparison of how skip-connection design, attention mechanisms, and multi-scale context influence hippocampal formation segmentation in histological data.
+
+\section{Class Imbalance and Loss Functions}
+
+Severe class imbalance is a defining challenge in medical image segmentation, as regions of interest often occupy a very small fraction of the image domain. Let $Y(i) \in \{0,1\}$ denote the ground-truth label at pixel $i$ and $\hat{Y}(i) \in [0,1]$ the predicted probability. Several strategies have been proposed to mitigate imbalance:
+
+\begin{itemize}
+    \item \textbf{Weighted cross-entropy}, which assigns higher loss weight to foreground pixels \cite{long2015fully}.
+    \item \textbf{Overlap-based losses} such as Dice, Jaccard, and Tversky losses, which directly optimize region overlap \cite{sudre2017dice}.
+    \item \textbf{Focal loss}, which down-weights easy negatives and focuses learning on hard misclassified examples \cite{lin2017focal}.
+    \item \textbf{Hybrid loss functions}, combining cross-entropy, focal, and Dice components to balance stability and sensitivity.
+\end{itemize}
+
+Multiple empirical studies demonstrate that hybrid losses, particularly combinations of Dice loss with weighted cross-entropy or focal loss, outperform single-loss formulations in highly imbalanced medical segmentation tasks \cite{taghanaki2019combo}. In Phase~1 of this project, we systematically evaluate a basic combined loss (weighted BCE + Dice) and an improved combined loss (Focal + Dice), analyzing their effects on convergence behavior, validation metrics, and generalization to unseen fetal brain sections.
+
+\end{doublespacing}

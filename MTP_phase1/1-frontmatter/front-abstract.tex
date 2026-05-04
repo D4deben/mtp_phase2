@@ -1,0 +1,33 @@
+\chapter{Abstract}
+\begin{tabular}{@{} >{\bfseries}p{0.2\textwidth} p{0.77\textwidth} @{}}
+\MakeUppercase{Keywords} &
+Hippocampal formation; Nissl histology; Deep learning; U-Net; Medical image segmentation; Fetal brain\\
+\end{tabular}
+\par
+
+\begin{doublespacing}
+The hippocampal formation (HF) is a key structure in the medial temporal lobe, critically involved in memory, learning, and spatial navigation. Accurate delineation of the hippocampal formation and its subregions is essential for building brain atlases, understanding fetal brain development, and, ultimately, for studying neurological and psychiatric disorders. Manual annotation of HF in high-resolution histological sections is, however, time-consuming, subjective, and difficult to scale.
+
+This MTP Phase~1 work develops a deep learning-based pipeline for automatic detection and segmentation of the hippocampal formation from Nissl-stained fetal brain sections derived from the Sudha Gopalakrishnan Brain Centre (DHARANI) dataset at IIT Madras. The dataset consists of multiple gestational-age specimens, each represented by hundreds of serial Nissl sections, along with complex polygon annotations of hippocampal formation subregions for a subset of sections. We first construct a curated hippocampus dataset with a clear directory structure, metadata and label mapping for the hippocampal formation. 
+
+The roadmap of my project has been structured into three distinct phases:
+\begin{itemize}
+    \item \textbf{Phase 1: Supervised Learning Pipeline}
+    \begin{itemize}
+        \item[\textbf{(a)}]section-level \emph{detection} of the presence or absence of hippocampal formation in a given Nissl section,
+        \item[\textbf{(b)}] pixel-level \emph{segmentation} of the hippocampal formation as a binary foreground class.
+        \item[\textbf{(c)}] Extending the \textbf{1(b)} to multi-calss segmentation of specific hippocampal formation subregion.
+    \end{itemize}
+    \item \textbf{Phase 2: Semi-Supervised Learning}
+        \par This phase focus on repeating the objective of phase 1 (a, b and c) within a semi-supervised framework. Specifically using the spartial sequence of the labelled data as a reference to level the intermediate unannotated images. 
+    \item \textbf{Phase 3: Multimodal Intregation with Generative AI}
+        \par Using the \textbf{MRI} data with the nissl-stain to learn the underlying distribution with Generative A.I. and generate the image of fetal brain for age y given an brain image at age x. 
+\end{itemize}
+
+
+For \textbf{detection}, we train convolutional neural network classifiers including a ResNet-based model and a classifier built on top of the encoder of a U-Net segmentation network. For \textbf{segmentation}, we adopt U-Net architectures with ImageNet-pretrained encoders and experiment with several variants (including attention-enhanced U-Nets, U-Net++, DeepLabv3+, and MA-Net), combined with loss function  tailored for extreme class imbalance. In particular, we compare a standard combined loss (binary cross-entropy + Dice) with an improved combined loss (Focal + Dice), and analyze their effect on convergence and generalization.\\
+\end{doublespacing}
+\begin{doublespacing}
+    Experiments conducted during Phase~1 on the curated Nissl dataset demonstrate that the detection model achieves high section-level accuracy and AUC, reliably filtering relevant anatomical ranges. For segmentation, the models achieves good Dice and IoU scores despite the foreground class occupying less than one percent of the pixel space. Qualitative visualizations confirm strong agreement between predicted masks and expert annotations. The analysis highlights the critical role of transfer learning, attention mechanisms, and improved combined losses in solving this imbalanced medical segmentation task, establishing a mathematically grounded foundation for the subsequent phases.
+
+\end{doublespacing}

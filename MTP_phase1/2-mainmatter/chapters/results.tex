@@ -1,0 +1,379 @@
+% ============================================================
+% File: 2-mainmatter/chapters/results.tex
+% Chapter: Results (Phase 1)
+% Includes BOTH detection models + segmentation results
+% Updated with: U-Net trained to 200 epochs; others 40 epochs
+% Includes final model comparison table from handwritten notes
+% (Humanized + clearer + added citations; NOTHING removed)
+% ============================================================
+
+\chapter{Results}
+\label{chap:results}
+
+\begin{doublespacing}
+
+This chapter presents the experimental results for \textbf{Phase~1} of the project.
+Phase~1 consists of:
+(i) \textbf{section-level hippocampal formation (HF) detection} (WITH HF vs WITHOUT HF), and
+(ii) \textbf{pixel-level segmentation} of hippocampal formation on Nissl-stained fetal brain sections.
+All reported results are computed on held-out validation/test splits, with model checkpoints selected using validation performance (Chapter~\ref{chap:methodology}).
+
+% ------------------------------------------------------------
+\section{Experimental Setup}
+\label{sec:exp-setup}
+
+\subsection{Implementation Details}
+All models were implemented in Python using \textbf{PyTorch} \cite{paszke2019pytorch}.
+Segmentation architectures were built using \texttt{segmentation\_models.pytorch} (SMP), which provides standard encoder--decoder implementations with ImageNet-pretrained backbones \cite{yakubovskiy2019smp}.
+Training was performed on a GPU-enabled Linux cluster with SLURM-based job scheduling \cite{yoo2003slurm}.
+
+\subsection{Preprocessing and Augmentation}
+All sections were:
+\begin{itemize}
+    \item resized to $256 \times 256$ pixels,
+    \item normalized using ImageNet statistics (to match pretrained encoders) \cite{deng2009imagenet,he2016deep},
+    \item augmented during training with flips, small rotations, and intensity jitter.
+\end{itemize}
+These choices reduce computational cost while preserving hippocampal boundaries and encourage generalization under staining variation and tissue distortions.
+
+\subsection{Mask Construction (Segmentation)}
+Polygon annotations (JSON) were rasterized into binary masks:
+\[
+Y(i)=
+\begin{cases}
+1, & \text{HF pixel}\\
+0, & \text{background}
+\end{cases}
+\]
+where $i \in \Omega$ indexes pixels (Chapter~\ref{chap:preliminaries}).
+
+\subsection{Class Imbalance}
+HF occupies a very small fraction of pixels, leading to severe class imbalance.
+This strongly affects precision/recall trade-offs and motivates overlap-aware objectives (Dice) and hard-example mining losses (Focal) \cite{lin2017focal}.
+
+% ------------------------------------------------------------
+\section{Hippocampal Formation Detection Results}
+\label{sec:detection-results}
+
+Before segmentation, we solve \textbf{section-level HF detection}:
+predicting whether a section contains any hippocampal formation.
+This gating step is useful to:
+\begin{itemize}
+    \item avoid segmentation on non-HF sections (reducing compute),
+    \item reduce false positives in atlas building,
+    \item prioritize uncertain cases for expert review.
+\end{itemize}
+
+% ============================================================
+\subsection{Detection Model 1: Baseline Detector (ResNet-34 + Classification Head)}
+\label{subsec:baseline-detector-results}
+
+\subsubsection{Model Overview}
+The baseline detector uses an ImageNet-pretrained \textbf{ResNet-34} backbone \cite{he2016deep} with a trainable
+classification head (GAP + FC layers + sigmoid at inference). ResNet-style residual learning stabilizes optimization and improves generalization compared to plain CNNs \cite{he2016deep}.
+
+\subsubsection{Training History}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.97\textwidth]{images/baseline_training_history.png}
+\caption{Baseline detector training history (ResNet-34 + classification head): loss and accuracy curves across epochs.}
+\label{fig:baseline-training-history}
+\end{figure}
+
+\subsubsection{Confusion Matrix and ROC}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.5\textwidth]{images/baseline_confusion_matrix.png}
+\caption{Baseline detector confusion matrix on the test set.}
+\label{fig:baseline-cm}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{images/baseline_roc_curve.png}
+\caption{Baseline detector ROC curve on the test set (AUC-ROC summarizes threshold-independent separability) \cite{fawcett2006roc}.}
+\label{fig:baseline-roc}
+\end{figure}
+
+\subsubsection{Qualitative Predictions and Limitation}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/baseline_sample_predictions.png}
+\caption{Baseline detector sample predictions showing predicted probability and ground-truth label.}
+\label{fig:baseline-samples}
+\end{figure}
+
+In our experiments, the baseline detector showed weaker generalization under limited annotated
+data and domain shift from natural images to fetal histology. In particular, some runs showed
+validation accuracy saturating near $\sim 0.6$, motivating a stronger transfer-learning strategy.
+
+% ============================================================
+\subsection{Detection Model 2: Transfer Learning Detector (U-Net Encoder + Head)}
+\label{subsec:transfer-detector-results}
+
+\subsubsection{Motivation}
+To overcome baseline validation saturation, we reuse the ResNet-34 encoder from a U-Net-style segmentation model \cite{ronneberger2015unet}
+trained using dense segmentation supervision. The encoder is frozen and only a lightweight head is trained.
+This setup encourages the classifier to rely on features that are already specialized for hippocampal morphology rather than generic natural-image cues.
+
+\subsubsection{Training History}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.97\textwidth]{images/transfer_training_history.png}
+\caption{Transfer-learning detector training history: loss, accuracy, precision, recall, F1 score, and AUC-ROC across epochs.}
+\label{fig:transfer-training-history}
+\end{figure}
+
+\subsubsection{Test Set Metrics}
+\begin{table}[htbp]
+\centering
+\caption{Transfer-learning detector performance on the test set.}
+\label{tab:transfer-detector-metrics}
+\begin{tabular}{lc}
+\hline
+\textbf{Metric} & \textbf{Score} \\
+\hline
+Accuracy & 95.71\% \\
+Precision & 97.73\% \\
+Recall & 95.56\% \\
+F1 Score & 96.63\% \\
+AUC-ROC & 0.9956 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/transfer_metrics_table.png}
+\caption{Transfer-learning detector metrics summary.}
+\label{fig:transfer-metrics-visual}
+\end{figure}
+
+\subsubsection{Confusion Matrix and ROC}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/transfer_confusion_matrix.png}
+\caption{Transfer-learning detector confusion matrix (counts and normalized).}
+\label{fig:transfer-cm}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{images/transfer_roc_curve.png}
+\caption{Transfer-learning detector ROC curve (AUC = 0.9956) \cite{fawcett2006roc}.}
+\label{fig:transfer-roc}
+\end{figure}
+
+\subsubsection{Error Analysis}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/transfer_misclassified_samples.png}
+\caption{Misclassified samples for the transfer-learning detector with predicted probabilities.}
+\label{fig:transfer-misclassified}
+\end{figure}
+
+\noindent \textbf{Likely causes of errors:}
+\begin{itemize}
+    \item borderline rostro-caudal transition sections (HF appearing/disappearing across consecutive cuts),
+    \item small/partially visible HF structures (low foreground signal),
+    \item staining artifacts or low-quality sections,
+    \item possible label uncertainty (annotation boundary ambiguity).
+\end{itemize}
+
+\subsubsection{Predictions on the Unannotated Dataset}
+\begin{table}[htbp]
+\centering
+\caption{Summary of predictions on the unannotated dataset (transfer-learning detector).}
+\label{tab:unannotated-summary}
+\begin{tabular}{lc}
+\hline
+\textbf{Statistic} & \textbf{Value} \\
+\hline
+Total unannotated sections & 2,351 \\
+Predicted WITH HF & 1,243 (52.9\%) \\
+Predicted WITHOUT HF & 1,108 (47.1\%) \\
+High confidence ($>0.9$ or $<0.1$) & 2,293 (97.5\%) \\
+Low confidence (0.4--0.6) & 8 (0.3\%) \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/unannotated_sample_predictions.png}
+\caption{Sample predictions on the unannotated dataset with predicted label and confidence.}
+\label{fig:unannotated-samples}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{images/unannotated_confidence_analysis.png}
+\caption{Confidence distribution and specimen-wise prediction statistics on unannotated sections.}
+\label{fig:unannotated-confidence}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{images/unannotated_anatomical_consistency.png}
+\caption{Anatomical consistency across sections by specimen (HF should appear in contiguous sections).}
+\label{fig:anatomical-consistency}
+\end{figure}
+
+% ------------------------------------------------------------
+\newpage
+\section{Hippocampal Formation Segmentation Results}
+\label{sec:segmentation-results}
+We evaluate pixel-level segmentation of hippocampal formation, producing masks for atlas annotation.
+All segmentation architectures are encoder--decoder models (U-Net family and DeepLab family) that output a per-pixel probability map $\hat{Y}$, converted to a binary mask using a threshold $\tau$ (Chapter~\ref{chap:preliminaries}).
+Architectural choices are motivated by their widespread success on biomedical segmentation benchmarks such as MSD \cite{simpson2022msd}.
+\subsection{Segmentation Models Evaluated and Epoch Settings}
+We evaluated:
+\begin{itemize}
+    \item \textbf{U-Net (ResNet-34)} trained for $\sim$70 epochs and then extended to \textbf{200 epochs} \cite{ronneberger2015unet,he2016deep}.
+    \item \textbf{Attention U-Net} trained for \textbf{40 epochs} \cite{oktay2018attentionunet}
+    \item \textbf{DeepLabV3+ (ResNet-34)} trained for \textbf{40 epochs} \cite{chen2018deeplabv3plus,he2016deep}.
+    \item Additional exploratory baselines (Basic CNN variants) and loss-function trials (Dice+BCE, Focal+BCE) \cite{lin2017focal}.
+\end{itemize}
+\subsection{Test-Set Prediction Output and Metrics Summary (Segmentation)}
+For each segmentation model, we report (i) training history plots (loss/Dice/IoU curves), (ii) a metric summary on the held-out test set, and (iii) qualitative prediction outputs (original, ground truth, predicted mask/probability map, and TP/FP/FN overlay).
+Dice and IoU are treated as primary overlap metrics because they remain informative under severe foreground--background imbalance (Chapter~\ref{chap:preliminaries}).
+
+%----------------------------------
+\subsection{U-Net (ResNet-34): 70--75 epochs vs 200 epochs}
+U-Net was first trained to $\sim$70--75 epochs and then resumed/extended to 200 epochs.
+This longer training yielded improved validation Dice and IoU (Table~\ref{tab:all-model-comparison}).
+The U-Net architecture uses skip connections to preserve fine spatial detail while integrating multi-scale context \cite{ronneberger2015unet}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{images/unet_smp_training_history.png}
+\caption{U-Net (ResNet-34) training history (initial run, $\sim$70 epochs).}
+\label{fig:unet-training-70}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{images/unet_smp_resume_training_history.png}
+\caption{U-Net (ResNet-34) resumed training history (extended to 200 epochs).}
+\label{fig:unet-training-200}
+\end{figure}
+
+% NOTE: keeping your figure exactly, but fixing the caption text to match the file name/context.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/unet_test_metrics.png}
+\caption{U-Net (ResNet-34) test set metrics and confusion-matrix style summary.}
+\label{fig:unet-test-metrics}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth]{images/unet_smp_resume_predictions.png}
+\caption{U-Net qualitative segmentation examples: original image, ground truth, prediction, and overlay (TP/FP/FN).}
+\label{fig:unet-prediction}
+\end{figure}
+
+\newpage
+%--------------
+\subsection{Attention U-Net (40 epochs)}
+Attention U-Net introduces attention gates on skip connections to suppress irrelevant background activations and emphasize target structures \cite{oktay2018attentionunet}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\textwidth]{images/attention_unet_training_history.png}
+\caption{Attention U-Net training curves over 40 epochs: loss, IoU, and Dice.}
+\label{fig:attn-unet-training}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/attention_unet_test_metrics.png}
+\caption{Attention U-Net test set metrics and confusion-matrix style summary.}
+\label{fig:attn-unet-test-metrics}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{images/attention_unet_predictions.png}
+    \caption{Attention U-Net qualitative predictions on test samples: original image, ground truth mask, predicted probability map, and overlay (Green=TP, Red=FP, Blue=FN).}
+    \label{fig:attn-unet-test-preds}
+\end{figure}
+
+\newpage
+%------------
+\subsection{DeepLabV3+ (40 epochs)}
+DeepLabV3+ incorporates Atrous Spatial Pyramid Pooling (ASPP) to capture multi-scale context using dilated convolutions, followed by a lightweight decoder for boundary refinement \cite{chen2018deeplabv3plus}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{images/deeplabv3plus_training_history.png}
+\caption{DeepLabV3+ training curves over 40 epochs.}
+\label{fig:deeplabv3-training}
+\end{figure}
+
+% NOTE: keeping your figure exactly, but fixing label collision by using a unique label.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/deeplabv3plus_metrics.png}
+\caption{DeepLabV3+ test set metrics and confusion-matrix style summary.}
+\label{fig:deeplabv3-test-metrics}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{images/deeplabv3plus_predictions.png}
+\caption{Qualitative segmentation examples (DeepLabV3+): original image, ground truth, prediction, and overlay (TP/FP/FN).}
+\label{fig:seg-qual-deeplab}
+\end{figure}
+
+\newpage
+% ------------------------------------------------------------
+\section{Model Comparison Summary (from all trials)}
+\label{sec:model-comparison}
+
+Table~\ref{tab:all-model-comparison} summarizes the validation results across all model/loss trials
+(as recorded during experimentation). These include loss-function comparisons and exploratory Basic CNN baselines.
+The overall trend aligns with common observations in biomedical segmentation: overlap-aware losses and strong encoder--decoder backbones tend to outperform plain CNN baselines under severe imbalance \cite{ronneberger2015unet,lin2017focal}.
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of segmentation experiments (validation metrics) from all trials.}
+\label{tab:all-model-comparison}
+\begin{tabular}{lccc}
+\hline
+\textbf{Experiment / Model} & \textbf{Val Loss} & \textbf{Val IoU} & \textbf{Val Dice} \\
+\hline
+Dice + BCE (loss trial)                    & 0.3157 & 0.2750 & 0.4265 \\
+Focal + BCE (loss trial)                   & 0.3053 & \textbf{0.2794} & \textbf{0.4309} \\
+Basic CNN + BCE                            & 0.0650 & 0.0000 & 0.0000 \\
+Attention U-Net (40 epochs)                & 0.5143 & 0.1459 & 0.2523 \\
+Attention U-Net (alt / improved run)       & 0.4460 & 0.2224 & 0.3608 \\
+Basic CNN + Dice + BCE                     & 0.5365 & 0.0052 & 0.0103 \\
+DeepLabV3+ (40 epochs)                     & 0.3867 & 0.1984 & 0.3253 \\
+U-Net (ResNet-34) initial ($\sim$70--75 ep) & 0.2616 & 0.3381 & 0.5032 \\
+U-Net (ResNet-34) extended (200 ep)        & 0.2502 & \textbf{0.3567} & \textbf{0.5227} \\
+\hline
+\end{tabular}
+\end{table}
+
+\noindent \textbf{Key takeaway:}
+U-Net (ResNet-34) gives the strongest overall performance, and extending training to 200 epochs improves
+validation Dice (0.5032 $\rightarrow$ 0.5227) and IoU (0.3381 $\rightarrow$ 0.3567).
+Attention U-Net and DeepLabV3+ trained for 40 epochs underperform relative to U-Net under the same data constraints.
+
+% ------------------------------------------------------------
+\section{Summary}
+\label{sec:results-summary}
+
+Phase~1 results demonstrate that:
+\begin{enumerate}
+    \item \textbf{Both detection models} (baseline ResNet-34 and transfer-learning encoder classifier) are evaluated.
+    \item The \textbf{transfer-learning detector} substantially improves generalization under limited labels, achieving strong test performance (95.71\% accuracy, AUC 0.9956).
+    \item For segmentation, \textbf{U-Net (ResNet-34)} provides the best-performing baseline, and longer training to 200 epochs improves validation Dice/IoU.
+    \item Attention U-Net and DeepLabV3+ (40 epochs) provide useful comparisons but do not exceed U-Net under the current dataset constraints.
+    \item Class imbalance remains the central challenge, motivating stronger imbalance-aware losses and additional annotations in subsequent work \cite{lin2017focal}.
+\end{enumerate}
+
+These findings establish the foundation for Phase~2: multi-class hippocampal subregion segmentation and multimodal integration.
+
+\end{doublespacing}
